@@ -14,6 +14,7 @@ from typing import Any
 
 from beaker import (
     Case,
+    CaseFile,
     CaseResult,
     CaseScore,
     Check,
@@ -44,6 +45,7 @@ from toolathlon_setup import (
     benchmark_cache,
     groundtruth_hashes,
     load_task_reference,
+    prepare_toolathlon_source,
 )
 
 DEFAULT_BASE_URL = "https://api.openai.com/v1"
@@ -120,11 +122,21 @@ class Setup(RunSetup[Row]):
                 f"Task {row.id} requires external-account configuration; "
                 "set TOOLATHLON_CONFIG_JSON or TOOLATHLON_CONFIG_DIR before launching"
             )
+        # Hosted source archives omit these files. Use the checkout that supplies
+        # the rollout's initial workspace.
+        _, source = await asyncio.to_thread(prepare_toolathlon_source)
+        task_dir = source / "tasks/finalpool" / row.id
+        files = tuple(
+            CaseFile(name=path.relative_to(task_dir).as_posix(), path=path)
+            for path in sorted((task_dir / "initial_workspace").rglob("*"))
+            if path.is_file() and not path.is_symlink()
+        )
         yield Case(
             id=row.id,
             input=row.input.model_dump(),
             expected=row.expected.model_dump(),
             metadata={**row.metadata, "runner": "containerized"},
+            files=files,
         )
 
 

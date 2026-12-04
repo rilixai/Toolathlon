@@ -57,8 +57,8 @@ def runtime_env(source: Path) -> dict[str, str]:
     return env
 
 
-def prepare_toolathlon() -> tuple[Path, Path]:
-    """Keep the trusted benchmark independent of every candidate checkout."""
+def prepare_toolathlon_source() -> tuple[Path, Path]:
+    """Get the same pinned benchmark tree used by the rollout."""
     cache = benchmark_cache()
     source = cache / "upstream"
     cache.mkdir(parents=True, exist_ok=True)
@@ -85,6 +85,14 @@ def prepare_toolathlon() -> tuple[Path, Path]:
         commit = subprocess.check_output(["git", "-C", str(source), "rev-parse", "HEAD"], text=True).strip()
         if commit != BASELINE_COMMIT:
             raise RuntimeError(f"Expected trusted Toolathlon baseline {BASELINE_COMMIT}, found {commit}")
+    return cache, source
+
+
+def prepare_toolathlon() -> tuple[Path, Path]:
+    """Keep the trusted benchmark and its dependencies outside candidate checkouts."""
+    cache, source = prepare_toolathlon_source()
+    with (cache / "setup.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
         ready = cache / "host-dependencies-ready"
         if not ready.is_file() or not (source / ".venv/bin/python").is_file():
             with phase("prepare Toolathlon host dependencies"):
