@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shutil
 import signal
 import sys
 import tempfile
@@ -104,7 +105,6 @@ class Setup(RunSetup[Row]):
     row_model = Row
 
     async def load_cases(self, row: Row, *, runtime: SetupRuntime) -> AsyncIterator[Case]:
-        del runtime
         if row.input.task != row.id or row.expected.task != row.id:
             raise ValueError(f"Mismatched Toolathlon task id: {row.id!r}")
         canonical = load_task_reference(REPOSITORY, row.id)
@@ -126,17 +126,22 @@ class Setup(RunSetup[Row]):
         # the rollout's initial workspace.
         _, source = await asyncio.to_thread(prepare_toolathlon_source)
         task_dir = source / "tasks/finalpool" / row.id
-        files = tuple(
-            CaseFile(name=path.relative_to(task_dir).as_posix(), path=path)
-            for path in sorted((task_dir / "initial_workspace").rglob("*"))
-            if path.is_file() and not path.is_symlink()
-        )
+        case_dir = runtime.case_files_dir(row.id)
+        files = []
+        for path in sorted((task_dir / "initial_workspace").rglob("*")):
+            if not path.is_file() or path.is_symlink():
+                continue
+            relative = path.relative_to(task_dir)
+            staged = case_dir / relative
+            staged.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(path, staged)
+            files.append(CaseFile(name=relative.as_posix(), path=staged))
         yield Case(
             id=row.id,
             input=row.input.model_dump(),
             expected=row.expected.model_dump(),
             metadata={**row.metadata, "runner": "containerized"},
-            files=files,
+            files=tuple(files),
         )
 
 
